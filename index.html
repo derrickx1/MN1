@@ -15353,6 +15353,36 @@ function ruleLabs(T,labLines){
   });
   return out;
 }
+const UNIT_RE=/^(%|mil\/mm3|millones\/mm3|x?\s?10\^?3\/[uµ]?l|x?\s?10\^?6\/[uµ]?l|g\/dl|mg\/dl|mmol\/l|meq\/l|u\/l|ui\/l|mui\/ml|ng\/ml|[uµ]g\/dl|fl|pg|seg|s|mm\/h|\/mm3|mm3|\/[uµ]l)(?![a-z0-9])/i;
+const REF_RE=/^\(?\s*(?:ref\.?|vr|rango)?\s*:?\s*(\d+(?:[.,]\d+)?\s*[-–]\s*\d+(?:[.,]\d+)?)\s*\)?/i;
+function labsFromText(T,labLines){
+  const out=[],seen=new Set(),inLab=new Set((labLines||[]).map(s=>s.trim()));
+  String(T||'').split('\n').forEach(line=>{
+    const isLab=inLab.has(line.trim());
+    const s=line.replace(/^\s*[•\-–*]+\s*/,'').replace(/^(laboratorios?|ex[aá]menes(?:\s+de\s+laboratorio)?|resultados|labs?)\s*:\s*/i,'');
+    const re=/([A-Za-zÁÉÍÓÚáéíóúÑñβ][A-Za-zÁÉÍÓÚáéíóúÑñβ()+\-\/ ]{0,38}?)\s*(%)?\s*[:=]?\s*(-?\d+(?:[.,]\d+)?)/g;
+    let m;
+    while((m=re.exec(s))){
+      let name=m[1].replace(/^[\s,;.]+|[\s,;.\-]+$/g,'').replace(/^(y|e|con|de|la|el)\s+/i,'').trim();
+      const val=m[3];const rest=s.slice(re.lastIndex);let unit='',ref='',used=0;
+      const r0=rest.replace(/^\s+/,'');const um=r0.match(UNIT_RE);
+      if(um){unit=um[1];used=rest.length-r0.length+um[0].length}
+      if(m[2])unit='%';
+      const r1raw=rest.slice(used);const r1=r1raw.replace(/^\s+/,'');const rm=r1.match(REF_RE);
+      if(rm){ref=rm[1];used+=r1raw.length-r1.length+rm[0].length}
+      re.lastIndex+=used;
+      let canon=(unit==='%'&&labCanon(name+' %'))||labCanon(name);
+      if(!canon){const ws=name.split(/\s+/);for(let k=Math.min(3,ws.length-1);k>=1&&!canon;k--){const nn=ws.slice(-k).join(' ');if(nn.length>2)canon=(unit==='%'&&labCanon(nn+' %'))||labCanon(nn)}}
+      if(!canon&&!isLab)continue;
+      if(!canon&&vitalHits(name+' '+val))continue;
+      canon=canon||cap(name.toLowerCase());
+      if(seen.has(canon))continue;seen.add(canon);
+      out.push({grupo:labPanelOf(canon),parametro:canon,valor:val,unidad:unit||labUnitOf(canon),referencia:ref,dudoso:!labCanon(name)&&!labCanon(name+' %')});
+    }
+  });
+  return out;
+}
+function isLabLine(line){const r=labsFromText(line,[]);return r.length>=2||(r.length===1&&line.trim().length<45)}
 function ruleParse(text){
   const T=String(text||'').replace(/\r/g,'');
   const U={paciente:{},diagnosticos:[],evolucion:{examen:{},signos:{}},laboratorios:{resultados:[]}};
@@ -15376,13 +15406,13 @@ function ruleParse(text){
   const S2=E.signos;let v;
   if((v=T.match(VIT_RE.ta))){S2.tas=v[1];S2.tad=v[2]}
   ['fc','fr','temp','sat','eva','gluc'].forEach(k=>{const m=T.match(VIT_RE[k]);if(m)S2[k]=m[1].replace(',','.')});
-  const HDR=[[/^(examen\s+f[ií]sico|ex\.?\s*f[ií]sico|e\.\s?f\.)\s*[:.]?/i,'exam'],[/^(dx|idx|diagn[oó]sticos?|impresi[oó]n\s+diagn[oó]stica)\s*[:.]?/i,'dx'],[/^(indicaciones|prescripciones|prescripci[oó]n|tratamiento|tto|rp\.?|rx)\s*[:.]?/i,'rx'],[/^(durante\s+(la\s+)?guardia|en\s+la\s+guardia|novedades(\s+de\s+(la\s+)?guardia)?)\s*[:.]?/i,'guard'],[/^(an[aá]lisis|valoraci[oó]n|impresi[oó]n\s+cl[ií]nica)\s*[:.]?/i,'a'],[/^plan\s*[:.]?/i,'plan'],[/^(laboratorios?|ex[aá]menes(\s+de\s+laboratorio)?|resultados|labs?)\s*[:.]?/i,'lab'],[/^(signos\s+vitales|s\.?\s?v\.?)\s*[:.]/i,'sv'],[/^(antecedentes|alergias?|c[eé]dula|nombres?|servicio|cama|fecha)\b[^:]*:/i,'skip']];
+  const HDR=[[/^(examen\s+f[ií]sico|ex\.?\s*f[ií]sico|e\.\s?f\.)\s*[:.]?/i,'exam'],[/^(dx|idx|diagn[oó]sticos?|impresi[oó]n\s+diagn[oó]stica)\s*[:.]?/i,'dx'],[/^(indicaciones|prescripciones|prescripci[oó]n|tratamiento|tto|rp\.?|rx)\s*[:.]?/i,'rx'],[/^(durante\s+(la\s+)?guardia|en\s+la\s+guardia|novedades(\s+de\s+(la\s+)?guardia)?)\s*[:.]?/i,'guard'],[/^(an[aá]lisis|valoraci[oó]n|impresi[oó]n\s+cl[ií]nica)\s*[:.]?/i,'a'],[/^plan\s*[:.]?/i,'plan'],[/^(laboratorios?|ex[aá]menes(\s+de\s+laboratorio)?|resultados|labs?)\s*[:.]?/i,'lab'],[/^(signos\s+vitales|s\.?\s?v\.?)\s*[:.]/i,'sv'],[/^(antecedentes|alergias?|c[eé]dula|nombres?|servicio|cama|fecha|edad|sexo|m[eé]dico|historia\s+cl[ií]nica|h\.?\s?c\.?|n[uú]mero\s+de\s+archivo|orden|procedencia|paciente|validado|m[eé]todo|tel[eé]fono)\b[^:]*:/i,'skip']];
   const REG=[[/^(cabeza|cr[aá]neo|ojos|cara|orofaringe)\b/i,'cabeza'],[/^cuello\b/i,'cuello'],[/^(t[oó]rax|pulmones|pulmonar|cardiopulmonar|coraz[oó]n|cardio\w*|c\/p)\b/i,'torax'],[/^abdomen\b/i,'abdomen'],[/^(extremidades|miembros|ee\.?\s?ii\.?|ee\.?\s?ss\.?|mm\.?\s?ii\.?|mm\.?\s?ss\.?)\b/i,'extremidades'],[/^(neuro\w*|sistema nervioso|snc)\b/i,'neurologico'],[/^(piel|estado general|aspecto general|general)\b/i,'general'],[/^(genitales|ginecol[oó]gico|g\/o|obst[eé]trico|tacto vaginal|especuloscop\w*|altura uterina|fcf|regi[oó]n lumbar|columna)\b/i,'otros']];
   let sec='nota',reg=null;const nota=[],dxL=[],rxL=[],planL=[],labL=[],guardL=[],aL=[];
   for(const raw of T.split('\n')){
     let line=raw.replace(/^\s*[•\-–*·]+\s*/,'').trim();if(!line)continue;
     let skipLine=false;
-    for(const[re,s] of HDR){const m=line.match(re);if(m){if(s==='skip'){skipLine=true;break}sec=s;reg=null;line=line.slice(m[0].length).replace(/^[\s:.\-]+/,'');break}}
+    for(const[re,s] of HDR){const m=line.match(re);if(m){if(s==='skip'){skipLine=true;break}const rest=line.slice(m[0].length);if(!/[:.]\s*$/.test(m[0])&&rest.trim()&&!/^\s*[:.\-]/.test(rest)&&!(s==='dx'&&/^i?dx\b/i.test(line)))continue;sec=s;reg=null;line=rest.replace(/^[\s:.\-]+/,'');break}}
     if(skipLine)continue;
     const rg=REG.find(([re])=>re.test(line));
     if(rg&&(sec==='exam'||/^[^:]{0,30}:/.test(line))&&['exam','nota','sv'].includes(sec)){sec='exam';reg=rg[1];line=line.replace(rg[0],'').replace(/^[\s:.\-]+/,'')}
@@ -15398,11 +15428,13 @@ function ruleParse(text){
     if(sec==='sv'){if(vitalHits(line))continue;sec='nota'}
     if(vitalHits(line)>=2)continue;
     if(/^\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}(\s+\d{1,2}\s*[:h]\s*\d{2}\s*(am|pm|a\.\s?m\.|p\.\s?m\.)?)?$/i.test(line))continue;
+    if(isLabLine(line))continue;
     nota.push(line);
   }
   dxL.join('\n').split(/\n|;|\s(?=\d+[.)]\s)/).map(s=>s.replace(/^\s*\d+[.)]\s*/,'').trim()).filter(Boolean).forEach(s=>{const c=s.match(/\b([A-Z]\d{2}(?:\.\d{1,3})?)\b/);const t=s.replace(c?c[0]:'','').replace(/\(\s*\)|CIE-?10\s*:?/gi,'').replace(/[\s,;:.\-]+$/,'').trim();if(t||c)U.diagnosticos.push({texto:t,cie10:c?c[1]:null})});
   E.nota=nota.join('\n')||null;E.prescripciones=rxL.join('\n')||null;E.plan=planL.join('\n')||null;E.durante_guardia=guardL.join('\n')||null;E.analisis=aL.join('\n')||null;
-  U.laboratorios={fecha:E.fecha,hora:E.hora,resultados:ruleLabs(T,labL)};
+  U.laboratorios={fecha:E.fecha,hora:E.hora,resultados:labsFromText(T.split('\n').filter(l=>!rxL.includes(l.trim())).join('\n'),labL)};
+  if(U.laboratorios.resultados.length>=4&&E.nota){const keep=E.nota.split('\n').filter(l=>{const L=l.replace(/[^A-Za-zÁÉÍÓÚÑáéíóúñ]/g,'');return !(L.length>3&&L===L.toUpperCase())});E.nota=keep.join('\n')||null}
   return U;
 }
 function applyExtras(e,ev,marks,cur){
