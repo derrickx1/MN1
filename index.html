@@ -195,6 +195,17 @@ dl.kv dd{margin:0;white-space:pre-wrap}
 .ib-v{min-width:46px;text-align:right}
 .rxbox{background:var(--sunk);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
 .draft{margin-bottom:12px}
+.pcard{position:relative}.ncard{position:relative}
+.picking .pcard,.picking .ncard{outline:2px dashed var(--line);outline-offset:2px}
+.picking .ncm{display:none}
+.picked{outline:3px solid var(--accent)!important;outline-offset:2px}
+.picking .pcard::after,.picking .ncard::after{content:"";position:absolute;top:8px;right:8px;width:22px;height:22px;border-radius:50%;border:2px solid var(--muted);background:var(--surface)}
+.picking .picked::after{content:"\2713";border-color:var(--accent);background:var(--accent);color:var(--on-accent);font-weight:700;font-size:.8rem;display:grid;place-items:center}
+.selbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(78px + env(safe-area-inset-bottom,0px));z-index:40;display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center;background:var(--ink);color:var(--bg);padding:8px 10px;border-radius:16px;box-shadow:0 8px 24px rgba(0,0,0,.3);width:min(94vw,560px)}
+.selbar b{margin-right:auto;padding-left:4px;font-size:.92rem}
+.selbar button{border:0;border-radius:10px;padding:9px 12px;font-weight:700;font-size:.86rem;background:var(--bg);color:var(--ink)}
+.selbar button.dang{background:var(--danger);color:#fff}
+@media (min-width:900px){.selbar{bottom:20px}}
 .pals{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
 .pal{display:flex;flex-direction:column;gap:8px;align-items:stretch;text-align:left;border:2px solid;border-radius:16px;padding:10px}
 .pal[aria-pressed="true"]{box-shadow:0 0 0 2px currentColor}
@@ -203,6 +214,7 @@ dl.kv dd{margin:0;white-space:pre-wrap}
 .pal-card i{display:block;height:10px;border-radius:5px;flex:1}
 .pal b{font-size:.95rem}
 .tools{display:grid;gap:10px}
+.card select{width:100%;border:1px solid var(--line);background:var(--sunk);border-radius:10px;padding:10px 12px;color:var(--ink);font-size:1rem}
 @media (min-width:640px){.tools{grid-template-columns:1fr 1fr}}
 .tool{display:flex;gap:14px;align-items:center;text-align:left;width:100%;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px;color:var(--ink)}
 .tico{width:48px;height:48px;border-radius:14px;background:var(--accent-soft);display:grid;place-items:center;font-size:1.45rem;flex:none}
@@ -14917,8 +14929,20 @@ function render(){
   v.innerHTML=ui.tab==='inicio'?vInicio():ui.tab==='pacientes'?vPacientes():ui.tab==='guardias'?vGuardias():ui.tab==='pendientes'?vPend():ui.tab==='herramientas'?vTools():vNotas();
   if(ui.tab==='inicio')renderHome();
   if(ui.tab==='notas')renderNotesList();
-  if(ui.tab==='herramientas'&&ui.tool)(ui.tool==='gu'?calcGU:calcIMC)();
+  if(ui.tab==='herramientas'&&ui.tool&&CALC_FN()[ui.tool])CALC_FN()[ui.tool]();
+  if(ui.sel&&!((ui.sel.kind==='p'&&ui.tab==='pacientes'&&!ui.patientId)||(ui.sel.kind==='n'&&ui.tab==='notas')))ui.sel=null;
+  selPaint();
 }
+function selPaint(){
+  const app=document.querySelector('.app');if(app)app.classList.toggle('picking',!!ui.sel);
+  const old=$('#selbar');if(old)old.remove();
+  if(!ui.sel)return;
+  document.querySelectorAll(ui.sel.kind==='p'?'.pcard':'.ncard').forEach(c=>{const on=ui.sel.ids.includes(c.dataset.id);c.classList.toggle('picked',on);c.setAttribute('aria-pressed',on)});
+  const n=ui.sel.ids.length;const bar=document.createElement('div');bar.className='selbar';bar.id='selbar';bar.setAttribute('role','toolbar');
+  bar.innerHTML=`<b>${n} ${n===1?'seleccionado':'seleccionados'}</b><button data-a="sel-all">Todos</button>${ui.sel.kind==='p'?'<button data-a="sel-send">Enviar</button>':'<button data-a="sel-arch">'+(ui.showArchived?'Desarchivar':'Archivar')+'</button>'}<button class="dang" data-a="sel-del">Eliminar</button><button data-a="sel-exit" aria-label="Terminar selección">✕</button>`;
+  document.body.appendChild(bar);
+}
+const selVisible=()=>[...document.querySelectorAll(ui.sel&&ui.sel.kind==='p'?'.pcard':'.ncard')].map(c=>c.dataset.id).filter(Boolean);
 const section=(title,body,aside='')=>`<section class="sec"><div class="sec-h"><h2>${title}</h2>${aside}</div>${body}</section>`;
 const empty=(msg,extra='')=>`<div class="empty"><p>${msg}</p>${extra?`<p>${extra}</p>`:''}</div>`;
 const seg=(key,opts,val)=>`<div class="seg" role="tablist">${opts.map(([v,l])=>`<button role="tab" aria-selected="${v===val}" data-a="seg" data-k="${key}" data-v="${v}">${l}</button>`).join('')}</div>`;
@@ -14992,7 +15016,7 @@ function pCard(p){
 function vPacientes(){
   if(ui.patientId)return vPaciente(getP(ui.patientId));
   const f=ui.patFilter;const list=S.patients.filter(p=>f==='todos'||(f==='alta'?p.status==='alta':isHosp(p))).sort(byBed);
-  return `${seg('patFilter',[['todos','Todos'],['hosp','Hospitalizados'],['alta','Alta']],f)}<button class="btn primary wide" data-a="new-patient">${ic('plus',18)} Registrar paciente</button><div class="row-btns" style="justify-content:center"><button class="btn small" data-a="xfer" data-mode="send">Enviar pacientes</button><button class="btn small" data-a="xfer" data-mode="recv">Recibir pacientes</button></div>${list.length?`<p class="muted small" style="margin:8px 0 0;text-align:center">Mantén presionado un paciente para cambiar su estado, editarlo, exportarlo o eliminarlo.</p><div class="plist">${list.map(pCard).join('')}</div>`:`<div style="margin-top:12px">${empty(S.patients.length?'No hay pacientes en este filtro.':'Registra tu primer paciente con su cédula y diagnóstico.',S.patients.length?'':'<button class="btn" data-a="demo">Cargar pacientes ficticios de ejemplo</button>')}</div>`}`;
+  return `${seg('patFilter',[['todos','Todos'],['hosp','Hospitalizados'],['alta','Alta']],f)}<button class="btn primary wide" data-a="new-patient">${ic('plus',18)} Registrar paciente</button><div class="row-btns" style="justify-content:center"><button class="btn small" data-a="xfer" data-mode="send">Enviar pacientes</button><button class="btn small" data-a="xfer" data-mode="recv">Recibir pacientes</button>${list.length?'<button class="btn small" data-a="sel-start" data-k="p">Seleccionar</button>':''}</div>${list.length?`<p class="muted small" style="margin:8px 0 0;text-align:center">Mantén presionado un paciente para cambiar su estado, editarlo, exportarlo o eliminarlo.</p><div class="plist">${list.map(pCard).join('')}</div>`:`<div style="margin-top:12px">${empty(S.patients.length?'No hay pacientes en este filtro.':'Registra tu primer paciente con su cédula y diagnóstico.',S.patients.length?'':'<button class="btn" data-a="demo">Cargar pacientes ficticios de ejemplo</button>')}</div>`}`;
 }
 function acc(key,title,count,body){
   const o=S.settings.openSections[key];
@@ -15286,7 +15310,8 @@ function rxPreview(p,e){
 }
 /* ---------- herramientas ---------- */
 I.calc='<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8.5 11h.01M12 11h.01M15.5 11h.01M8.5 14.5h.01M12 14.5h.01M15.5 14.5v3.5M8.5 18h.01M12 18h.01"/>';
-const TOOL_L={gu:'Gasto urinario',imc:'Índice de masa corporal'};
+const TOOL_L={bh:'Balance hídrico',go:'Goteo de sueros',dosis:'Dosis por peso',gu:'Gasto urinario',imc:'Índice de masa corporal'};
+const CALC_FN=()=>({bh:calcBH,go:calcGo,dosis:calcDosis,gu:calcGU,imc:calcIMC});
 const f2=x=>(Math.round(x*100)/100).toLocaleString('es',{minimumFractionDigits:0,maximumFractionDigits:2});
 const calcFld=(l,id,calc,u,val='')=>`<label class="f"><span>${l}${u?` (${u})`:''}</span><input id="${id}" data-calc="${calc}" inputmode="decimal" autocomplete="off" value="${esc(val)}"></label>`;
 function saveBox(){
@@ -15294,11 +15319,63 @@ function saveBox(){
   if(!pts.length)return '';
   return `<div class="card" style="margin-top:12px"><label class="f"><span>Guardar el resultado en un paciente (opcional)</span><select id="calcPt"><option value="">Elige un paciente</option>${pts.map(p=>`<option value="${p.id}">${esc(pTag(p))}, ${esc(p.name||p.code)}</option>`).join('')}</select></label><button class="btn small" data-a="calc-save">Guardar en sus laboratorios</button></div>`;
 }
+const calcSel=(l,id,calc,opts,val)=>`<label class="f"><span>${l}</span><select id="${id}" data-calc="${calc}">${opts.map(([v,t])=>`<option value="${v}" ${String(v)===String(val)?'selected':''}>${t}</option>`).join('')}</select></label>`;
+const nz=id=>{const e=document.getElementById(id);const v=e?num(e.value):NaN;return isNaN(v)?0:v};
+const nv=id=>{const e=document.getElementById(id);return e?num(e.value):NaN};
+const sgn=x=>(x>0?'+':x<0?'\u2212':'')+Math.round(Math.abs(x)).toLocaleString('es');
 function vTools(){
-  if(ui.tool==='gu')return vGU();
-  if(ui.tool==='imc')return vIMC();
-  return `<div class="tools">${[['gu','💧','Gasto urinario','mL/kg/h a partir del volumen, el peso y las horas'],['imc','⚖️','IMC','Índice de masa corporal y clasificación de la OMS']].map(([k,e,t,s])=>`<button class="tool" data-a="tool" data-k="${k}"><span class="tico">${e}</span><span><b>${t}</b><small>${s}</small></span></button>`).join('')}</div>`;
+  const V={bh:vBH,go:vGo,dosis:vDosis,gu:vGU,imc:vIMC};
+  if(ui.tool&&V[ui.tool])return V[ui.tool]();
+  return `<div class="tools">${[['bh','\ud83d\udd04','Balance h\u00eddrico','Ingresos y egresos de 6, 8, 12 o 24 horas'],['go','\ud83d\udc89','Goteo de sueros','mL/h, gotas y microgotas por minuto'],['dosis','\ud83d\udc8a','Dosis por peso','mg/kg por dosis o por d\u00eda, y mL a administrar'],['gu','\ud83d\udca7','Gasto urinario','mL/kg/h a partir del volumen, el peso y las horas'],['imc','\u2696\ufe0f','IMC','\u00cdndice de masa corporal y clasificaci\u00f3n de la OMS']].map(([k,e,t,s])=>`<button class="tool" data-a="tool" data-k="${k}"><span class="tico">${e}</span><span><b>${t}</b><small>${s}</small></span></button>`).join('')}</div>`;
 }
+/* balance hídrico */
+const BH_IN=[['bhVO','V\u00eda oral'],['bhIV','Sueros (IV)'],['bhMed','Medicaci\u00f3n IV'],['bhSan','Sangre y hemoderivados'],['bhNut','Nutrici\u00f3n enteral o parenteral'],['bhOI','Otros ingresos']];
+const BH_OUT=[['bhDiu','Diuresis'],['bhDep','Deposiciones'],['bhVom','V\u00f3mitos'],['bhDren','Drenajes'],['bhSNG','Sonda nasog\u00e1strica'],['bhOE','Otros egresos']];
+function vBH(){
+  return `<div class="card"><div class="cols2">${calcFld('Peso','bhPeso','bh','kg')}${calcSel('Periodo','bhHoras','bh',[[6,'6 horas'],[8,'8 horas'],[12,'12 horas'],[24,'24 horas']],24)}</div></div>
+  <div class="card" style="margin-top:12px"><h4 class="th" style="margin-top:0">Ingresos (mL)</h4><div class="cols2">${BH_IN.map(([id,l])=>calcFld(l,id,'bh','')).join('')}</div><label class="switch" style="font-weight:400;margin:0"><input type="checkbox" id="bhEnd" data-calc="bh"> Sumar agua end\u00f3gena (5 mL/kg/d\u00eda)</label></div>
+  <div class="card" style="margin-top:12px"><h4 class="th" style="margin-top:0">Egresos (mL)</h4><div class="cols2">${BH_OUT.map(([id,l])=>calcFld(l,id,'bh','')).join('')}</div><label class="switch" style="font-weight:400;margin:0 0 8px"><input type="checkbox" id="bhPI" data-calc="bh" checked> Sumar p\u00e9rdidas insensibles</label>${calcFld('P\u00e9rdidas insensibles','bhPIr','bh','mL/kg/h','0,5')}</div>
+  <div class="card" id="calcOut" style="margin-top:12px"></div>${saveBox()}`;
+}
+function calcBH(){
+  const out=$('#calcOut');if(!out)return;
+  const w=nv('bhPeso'),hrs=nz('bhHoras')||24;
+  const ing=BH_IN.reduce((s,[id])=>s+nz(id),0),egr=BH_OUT.reduce((s,[id])=>s+nz(id),0);
+  const usePI=$('#bhPI')&&$('#bhPI').checked,useEnd=$('#bhEnd')&&$('#bhEnd').checked;
+  const pi=usePI&&w>0?w*(nv('bhPIr')>0?nv('bhPIr'):0.5)*hrs:0,end=useEnd&&w>0?5*w*hrs/24:0;
+  const ti=ing+end,te=egr+pi,b=ti-te;
+  if(!ing&&!egr){ui.lastCalc=null;out.innerHTML='<p class="muted" style="margin:0">Escribe los ingresos y egresos para ver el balance.</p>';return}
+  const needW=(usePI||useEnd)&&!(w>0);
+  ui.lastCalc={name:'Balance h\u00eddrico',value:sgn(b).replace('\u2212','-'),unit:`mL/${hrs} h`};
+  const diu=nz('bhDiu'),gu=w>0&&diu?diu/w/hrs:null;
+  out.innerHTML=`<div class="res-big${b<0?' warn':''}"><b>${sgn(b)}</b><span>mL en ${hrs} h</span></div><p class="${b<0?'flag':'okmsg'}" style="margin:0 0 8px">Balance ${b>0?'positivo':b<0?'negativo':'neutro'}</p><dl class="kv"><dt>Ingresos</dt><dd>${Math.round(ti).toLocaleString('es')} mL${end?` (incluye ${Math.round(end)} mL de agua end\u00f3gena)`:''}</dd><dt>Egresos</dt><dd>${Math.round(te).toLocaleString('es')} mL${pi?` (incluye ${Math.round(pi)} mL de p\u00e9rdidas insensibles)`:''}</dd>${gu!=null?`<dt>Gasto urinario</dt><dd>${f2(gu)} mL/kg/h</dd>`:''}</dl>${needW?'<p class="flag">Escribe el peso para calcular las p\u00e9rdidas insensibles y el agua end\u00f3gena.</p>':''}<p class="muted small" style="margin:0">P\u00e9rdidas insensibles: peso \u00d7 ${f2(nv('bhPIr')>0?nv('bhPIr'):0.5)} mL/kg/h \u00d7 horas. Aj\u00fastalas seg\u00fan fiebre, taquipnea o el criterio de tu servicio.</p>`;
+}
+/* goteo de sueros */
+function vGo(){
+  return `<div class="card"><div class="cols2">${calcFld('Volumen','goVol','go','mL','1000')}${calcSel('Equipo','goFac','go',[[20,'Macrogotero (20 gotas/mL)'],[15,'Macrogotero (15 gotas/mL)'],[10,'Macrogotero (10 gotas/mL)'],[60,'Microgotero (60 microgotas/mL)']],20)}</div><div class="cols2">${calcFld('Horas','goH','go','','8')}${calcFld('Minutos','goM','go','','0')}</div></div><div class="card" id="calcOut" style="margin-top:12px"></div>`;
+}
+function calcGo(){
+  const out=$('#calcOut');if(!out)return;
+  const v=nv('goVol'),min=nz('goH')*60+nz('goM'),fac=nz('goFac')||20;
+  if(!(v>0)||!(min>0)){out.innerHTML='<p class="muted" style="margin:0">Escribe el volumen y el tiempo para ver el goteo.</p>';return}
+  const mlh=v/min*60,gpm=v*fac/min,micro=v*60/min;
+  out.innerHTML=`<div class="res-big"><b>${f2(mlh)}</b><span>mL/h</span></div><dl class="kv"><dt>${fac===60?'Microgotas':'Gotas'} por minuto</dt><dd><b>${Math.round(gpm)}</b> (${f2(gpm)})</dd>${fac!==60?`<dt>Microgotas por minuto</dt><dd>${Math.round(micro)}</dd>`:''}<dt>Una ${fac===60?'microgota':'gota'} cada</dt><dd>${f2(60/gpm)} segundos</dd><dt>Duraci\u00f3n</dt><dd>${Math.floor(min/60)} h ${Math.round(min%60)} min</dd></dl><p class="muted small" style="margin:0">F\u00f3rmulas: mL/h = volumen \u00f7 horas. Gotas/min = volumen \u00d7 factor del equipo \u00f7 minutos. Con microgotero, microgotas/min = mL/h.</p>`;
+}
+/* dosis por peso */
+function vDosis(){
+  return `<div class="card"><div class="cols2">${calcFld('Peso','dPeso','dosis','kg')}${calcSel('Unidad','dUni','dosis',[['mg','mg'],['mcg','mcg'],['UI','UI'],['mEq','mEq']],'mg')}</div><div class="cols2">${calcFld('Dosis indicada','dDosis','dosis','por kg')}${calcSel('La dosis es','dModo','dosis',[['dosis','por cada dosis'],['dia','por d\u00eda (total)']],'dosis')}</div>${calcSel('Frecuencia','dFrec','dosis',[[1,'Cada 24 h (1 vez al d\u00eda)'],[2,'Cada 12 h'],[3,'Cada 8 h'],[4,'Cada 6 h'],[6,'Cada 4 h']],3)}
+  <h4 class="th">Presentaci\u00f3n (opcional, para calcular los mL)</h4><div class="cols2">${calcFld('Contiene','dConc','dosis','unidad')}${calcFld('En','dConcMl','dosis','mL')}</div>${calcFld('Dosis m\u00e1xima por toma (opcional)','dMax','dosis','unidad')}</div><div class="card" id="calcOut" style="margin-top:12px"></div>`;
+}
+function calcDosis(){
+  const out=$('#calcOut');if(!out)return;
+  const w=nv('dPeso'),d=nv('dDosis'),fr=nz('dFrec')||1,u=($('#dUni')||{}).value||'mg',porDia=($('#dModo')||{}).value==='dia';
+  if(!(w>0)||!(d>0)){out.innerHTML='<p class="muted" style="margin:0">Escribe el peso y la dosis por kg para ver el resultado.</p>';return}
+  let toma=porDia?d*w/fr:d*w;const mx=nv('dMax');let capped=false;
+  if(mx>0&&toma>mx){toma=mx;capped=true}
+  const dia=toma*fr,c=nv('dConc'),cm=nv('dConcMl'),ml=c>0&&cm>0?toma*cm/c:null;
+  out.innerHTML=`<div class="res-big${capped?' warn':''}"><b>${f2(toma)}</b><span>${u} por toma</span></div>${ml!=null?`<div class="res-big" style="margin-top:-4px"><b style="font-size:1.8rem">${f2(ml)}</b><span>mL por toma</span></div>`:''}${capped?`<p class="flag">La dosis calculada (${f2(porDia?d*w/fr:d*w)} ${u}) supera la m\u00e1xima que escribiste: se muestra la m\u00e1xima.</p>`:''}<dl class="kv"><dt>Total al d\u00eda</dt><dd>${f2(dia)} ${u} en ${fr} ${fr===1?'toma':'tomas'}</dd><dt>Equivale a</dt><dd>${f2(toma/w)} ${u}/kg por toma, ${f2(dia/w)} ${u}/kg/d\u00eda</dd>${ml!=null?`<dt>Presentaci\u00f3n</dt><dd>${f2(c)} ${u} en ${f2(cm)} mL</dd>`:''}</dl><p class="muted small" style="margin:0">Comprueba siempre la dosis con una referencia de dosificaci\u00f3n y con la indicaci\u00f3n del m\u00e9dico tratante, sobre todo en ni\u00f1os.</p>`;
+}
+
 function vGU(){
   return `<div class="card"><div class="cols2">${calcFld('Volumen de orina','guVol','gu','mL')}${calcFld('Peso','guPeso','gu','kg')}</div><div class="cols2">${calcFld('Horas de recolección','guHoras','gu','h','24')}<label class="f"><span>Edad</span><select id="guPob" data-calc="gu"><option value="adulto">Adulto</option><option value="ped">Niño</option></select></label></div></div><div class="card" id="calcOut" style="margin-top:12px"></div>${saveBox()}`;
 }
@@ -15340,7 +15417,7 @@ function draftTargetSel(pid){
 }
 function noteMenu(id){
   const n=getNote(id);if(!n)return;
-  openSheet(`${sheetHead(esc(n.title||'Sin título'))}<p class="f" style="margin-bottom:6px"><span>Color</span></p><div class="swrow" data-nmenu="${n.id}">${NOTE_COLORS.map(c=>`<button data-a="nm-color" data-id="${n.id}" data-c="${c}" style="background:${c}" aria-pressed="${n.color===c}" aria-label="Color"></button>`).join('')}</div><label class="f"><span>Categoría</span><select data-nmcat="${n.id}">${S.settings.noteCats.map(c=>`<option ${c===n.cat?'selected':''}>${esc(c)}</option>`).join('')}</select></label><div class="menu"><button data-a="open-note" data-id="${n.id}">Abrir</button><button data-a="nm-fav" data-id="${n.id}">${n.fav?'Quitar de favoritas':'★ Marcar como favorita'}</button><button data-a="nm-lock" data-id="${n.id}">${n.locked?'🔓 Desbloquear':'🔒 Bloquear'}</button><button data-a="nm-dup" data-id="${n.id}">Duplicar</button><button data-a="nm-arch" data-id="${n.id}">${n.archived?'Desarchivar':'Archivar'}</button><button data-a="nm-rem" data-id="${n.id}">Crear recordatorio</button><button data-a="nm-export" data-id="${n.id}">Exportar</button><button class="danger" data-a="nm-del" data-id="${n.id}">Eliminar</button></div>`);
+  openSheet(`${sheetHead(esc(n.title||'Sin título'))}<p class="f" style="margin-bottom:6px"><span>Color</span></p><div class="swrow" data-nmenu="${n.id}">${NOTE_COLORS.map(c=>`<button data-a="nm-color" data-id="${n.id}" data-c="${c}" style="background:${c}" aria-pressed="${n.color===c}" aria-label="Color"></button>`).join('')}</div><label class="f"><span>Categoría</span><select data-nmcat="${n.id}">${S.settings.noteCats.map(c=>`<option ${c===n.cat?'selected':''}>${esc(c)}</option>`).join('')}</select></label><div class="menu"><button data-a="open-note" data-id="${n.id}">Abrir</button><button data-a="nm-fav" data-id="${n.id}">${n.fav?'Quitar de favoritas':'★ Marcar como favorita'}</button><button data-a="nm-lock" data-id="${n.id}">${n.locked?'🔓 Desbloquear':'🔒 Bloquear'}</button><button data-a="nm-dup" data-id="${n.id}">Duplicar</button><button data-a="nm-arch" data-id="${n.id}">${n.archived?'Desarchivar':'Archivar'}</button><button data-a="nm-rem" data-id="${n.id}">Crear recordatorio</button><button data-a="nm-export" data-id="${n.id}">Exportar</button><button data-a="sel-start" data-k="n" data-id="${n.id}">Seleccionar varias</button><button class="danger" data-a="nm-del" data-id="${n.id}">Eliminar</button></div>`);
 }
 async function exportNote(n){if(!n)return;const box=document.createElement('div');box.innerHTML=sanitize(n.body);for(const im of box.querySelectorAll('img[data-img]')){const v=await imgGet(im.dataset.img);if(v)im.setAttribute('src',v);im.setAttribute('style',`max-width:100%;border-radius:8px;width:${imgPct(im)}%`)}saveFile(`MedNotes-nota-${safeName(n.title||'nota')}.html`,docHTML(n.title||'Nota',`<h1>${esc(n.title||'Sin título')}</h1><p class="m">${esc(n.cat)}</p>${box.innerHTML}`))}
 function deleteNote(id){const body=(getNote(id)||{}).body||'';S.notes=S.notes.filter(n=>n.id!==id);[...body.matchAll(/data-img="([^"]+)"/g)].map(m=>m[1]).filter(x=>!S.notes.some(n=>(n.body||'').includes(x))).forEach(x=>imgDel(x).catch(()=>{}));save();render();toast('Nota eliminada')}
@@ -15363,25 +15440,65 @@ function xferParse(text){
 const pKey=p=>norm(p&&p.code).replace(/[^a-z0-9]/g,'');
 const sameP=(a,b)=>!!pKey(a)&&pKey(a)===pKey(b);
 let xferData=null;
+const DEFAULT_APP_URL='https://derrickx1.github.io/MN1/';
+function appBase(){const h=location.hostname||'';if(/\.github\.io$/.test(h)||/\.(netlify|pages|vercel)\.(app|dev)$/.test(h))return location.origin+location.pathname;return (S.settings.appUrl||DEFAULT_APP_URL).replace(/#.*$/,'')}
+const b64u=u8=>{let x='';for(let i=0;i<u8.length;i+=0x8000)x+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return btoa(x).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
+const ub64=s=>{s=String(s).replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return Uint8Array.from(atob(s),c=>c.charCodeAt(0))};
+async function zEnc(str){const bytes=new TextEncoder().encode(str);if(window.CompressionStream){try{const st=new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'));return 'z'+b64u(new Uint8Array(await new Response(st).arrayBuffer()))}catch(e){}}return 'j'+b64u(bytes)}
+async function zDec(s){const t=s[0],bytes=ub64(s.slice(1));if(t==='z'){const st=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));return await new Response(st).text()}return new TextDecoder().decode(bytes)}
+let xferLink='',xferMsg='',xferSeq=0;
 function xferSend(preId){
   const list=[...S.patients].sort((a,b)=>(isHosp(b)-isHosp(a))||byBed(a,b));
   if(!list.length)return toast('No hay pacientes para enviar.','err');
-  openSheet(`${sheetHead('Enviar pacientes')}<p class="muted small" style="margin:0 0 10px">Elige a quién pasar. Se envía todo su registro: identificación, diagnósticos, evoluciones, laboratorios, medicamentos y pendientes. La otra persona lo abre en su MedNotes con «Recibir pacientes» y sigue desde ahí.</p><div class="ltpl" id="xferList">${list.map(p=>`<label class="lrow"><input type="checkbox" value="${p.id}" ${preId?(p.id===preId?'checked':''):(isHosp(p)?'checked':'')}><span>${esc(p.name||p.code)}<small>${esc([has(p.bed)?'Cama '+p.bed:'',p.service,isHosp(p)?'':'Alta'].filter(Boolean).join(', '))}${has(p.bed)||p.service||!isHosp(p)?', ':''}${(p.evolutions||[]).length} evoluciones</small></span></label>`).join('')}</div><div class="row-btns"><button class="btn primary" data-a="xfer-file">Descargar archivo</button><button class="btn" data-a="xfer-copy">Copiar como texto</button></div><div id="xferOut"></div><p class="muted small">El archivo o el texto lleva datos de pacientes: compártelo solo con quien vaya a continuar su atención.</p>`);
+  const pre=Array.isArray(preId)?preId:preId?[preId]:null;
+  openSheet(`${sheetHead('Enviar pacientes')}<p class="muted small" style="margin:0 0 10px">Elige a qui\u00e9n pasar. Se env\u00eda todo su registro: identificaci\u00f3n, diagn\u00f3sticos, evoluciones, laboratorios, medicamentos y pendientes. La otra persona toca el enlace y los a\u00f1ade a su MedNotes.</p><div class="ltpl" id="xferList">${list.map(p=>`<label class="lrow"><input type="checkbox" data-xsel="1" value="${p.id}" ${pre?(pre.includes(p.id)?'checked':''):(isHosp(p)?'checked':'')}><span>${esc(p.name||p.code)}<small>${esc([has(p.bed)?'Cama '+p.bed:'',p.service,isHosp(p)?'':'Alta'].filter(Boolean).join(', '))}${has(p.bed)||p.service||!isHosp(p)?', ':''}${(p.evolutions||[]).length} evoluciones</small></span></label>`).join('')}</div><a class="btn primary wide" id="xferWa" href="#" target="_blank" rel="noopener" data-a="xfer-wa" style="margin-top:12px;text-decoration:none">Enviar por WhatsApp</a><div class="row-btns"><button class="btn small" data-a="xfer-link">Copiar enlace</button><button class="btn small" data-a="xfer-file">Descargar archivo</button></div><div id="xferOut"></div><p class="muted small">El enlace lleva los datos dentro: no se suben a ning\u00fan servidor. Comp\u00e1rtelo solo con quien vaya a continuar la atenci\u00f3n.</p>`);
+  xferPrepare();
+}
+async function xferPrepare(){
+  const my=++xferSeq;const ids=xferIds();const wa=$('#xferWa');xferLink='';
+  if(wa){wa.setAttribute('aria-disabled','true');wa.style.opacity='.5'}
+  if(!ids.length)return;
+  const code=await zEnc(JSON.stringify(xferPack(ids)));if(my!==xferSeq)return;
+  xferLink=appBase()+'#p='+code;
+  xferMsg=`Te paso ${ids.length===1?'1 paciente':ids.length+' pacientes'} de MedNotes. Toca el enlace para a\u00f1adirlos a tu app:\n${xferLink}`;
+  const w=$('#xferWa');if(w){w.href='https://wa.me/?text='+encodeURIComponent(xferMsg);w.removeAttribute('aria-disabled');w.style.opacity=''}
+  const o=$('#xferOut');if(o)o.innerHTML=xferLink.length>6000?'<p class="muted small" style="margin:0">Son muchos datos para un enlace. Si WhatsApp no lo env\u00eda completo, env\u00eda menos pacientes a la vez o usa \u00abDescargar archivo\u00bb.</p>':'';
+}
+async function checkIncoming(){
+  const m=(location.hash||'').match(/^#p=([A-Za-z0-9_-]+)/);if(!m)return;
+  try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
+  let d=null;try{d=xferParse(await zDec(m[1]))}catch(e){d=null}
+  if(!d||!d.pacientes.length)return toast('El enlace de pacientes est\u00e1 incompleto. Pide que te lo env\u00eden de nuevo.','err');
+  xferIncoming=appBase()+'#p='+m[1];
+  xferPreview(d);
+}
+let xferIncoming='';
+async function xferParseAny(text){
+  const m=String(text||'').match(/#p=([A-Za-z0-9_-]+)/);
+  if(m){try{return xferParse(await zDec(m[1]))}catch(e){return null}}
+  return xferParse(text);
 }
 const xferIds=()=>[...document.querySelectorAll('#xferList input:checked')].map(i=>i.value);
+function copyOrShow(text,okMsg){
+  let done=false;
+  const show=()=>{if(done)return;done=true;openSheet(`${sheetHead('Copiar')}<p class="muted small" style="margin:0 0 6px">Mant\u00e9n presionado el texto, elige \u00abSeleccionar todo\u00bb y luego \u00abCopiar\u00bb.</p><textarea readonly rows="6" style="width:100%" id="copyBox">${esc(text)}</textarea>`);const x=$('#copyBox');if(x){x.focus();x.select()}};
+  try{if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(()=>{done=true;toast(okMsg)},show);return}}catch(e){}
+  try{const t=document.createElement('textarea');t.value=text;t.setAttribute('readonly','');t.style.position='fixed';t.style.opacity='0';document.body.appendChild(t);t.select();const ok=document.execCommand('copy');t.remove();if(ok){done=true;return toast(okMsg)}}catch(e){}
+  show();
+}
 function xferRecv(){
   xferData=null;
-  openSheet(`${sheetHead('Recibir pacientes')}<p class="muted small" style="margin:0 0 10px">Abre el archivo que te enviaron, o pega el texto que empieza con MEDNOTES1.</p><input type="file" accept=".json,application/json,text/plain" id="xferFile" hidden><button class="btn primary wide" data-a="xfer-pick">Abrir archivo</button><label class="f" style="margin-top:14px"><span>O pega el texto</span><textarea id="xferPaste" rows="4" placeholder="MEDNOTES1:…"></textarea></label><button class="btn wide" data-a="xfer-read">Revisar texto</button><div id="xferPrev"></div>`);
+  openSheet(`${sheetHead('Recibir pacientes')}<p class="muted small" style="margin:0 0 10px">Lo más fácil: toca el enlace que te enviaron por WhatsApp y se abre aquí solo. Si no, pega el enlace abajo o abre el archivo.</p><input type="file" id="xferFile" hidden><button class="btn primary wide" data-a="xfer-pick">Abrir archivo</button><label class="f" style="margin-top:14px"><span>O pega el enlace o el texto</span><textarea id="xferPaste" rows="4" placeholder="https://…#p=…"></textarea></label><button class="btn wide" data-a="xfer-read">Revisar</button><div id="xferPrev"></div>`);
 }
 function xferPreview(d){
   xferData=d;
   const rows=d.pacientes.map((p,i)=>{const ex=S.patients.find(x=>sameP(x,p));return `<label class="lrow"><input type="checkbox" name="x${i}" checked><span>${esc(p.name||p.code||'Sin nombre')}<small>${ex?'Ya lo tienes: se añade lo que te falte':'Paciente nuevo'}, ${(p.evolutions||[]).length} evoluciones, ${(p.labs||[]).length} laboratorios</small></span></label>`}).join('');
-  const html=`<div class="ltpl" id="xferSel" style="margin-top:12px">${rows}</div><button class="btn primary wide" data-a="xfer-import">Añadir a mi MedNotes</button><p class="muted small">Si ya tienes al paciente (misma cédula), no se borra nada tuyo: se suman las evoluciones, laboratorios y medicamentos que te falten. Si una misma evolución cambió, queda la versión recibida.</p>`;
+  const html=`<div class="ltpl" id="xferSel" style="margin-top:12px">${rows}</div><button class="btn primary wide" data-a="xfer-import">Añadir a mi MedNotes</button>${xferIncoming?'<p class="muted small" style="margin:10px 0 4px">¿Se abrió en el navegador y no en tu app instalada? Copia el enlace y pégalo en «Recibir pacientes» dentro de tu app.</p><button class="btn small" data-a="xfer-copylink">Copiar enlace</button>':''}<p class="muted small">Si ya tienes al paciente (misma cédula), no se borra nada tuyo: se suman las evoluciones, laboratorios y medicamentos que te falten. Si una misma evolución cambió, queda la versión recibida.</p>`;
   const box=$('#xferPrev');if(box)box.innerHTML=html;else openSheet(`${sheetHead('Recibir pacientes')}<div id="xferPrev">${html}</div>`);
 }
 function mergeList(a,b){const out=(a||[]).map(x=>({...x}));let add=0,upd=0;(b||[]).forEach(y=>{if(!y)return;const i=out.findIndex(x=>x.id===y.id);if(i<0){out.push({...y});add++}else if(JSON.stringify(out[i])!==JSON.stringify(y)){out[i]={...y};upd++}});return {list:out,add,upd}}
 function xferImport(){
-  const d=xferData;if(!d)return;
+  const d=xferData;if(!d)return;xferIncoming='';
   let nNew=0,nUpd=0,ev=0,lb=0;const idMap={};
   d.pacientes.forEach((p,i)=>{
     const cb=document.querySelector(`#xferSel [name="x${i}"]`);if(cb&&!cb.checked)return;
@@ -15402,7 +15519,7 @@ function xferImport(){
 }
 function patientMenu(id){
   const p=getP(id);if(!p)return;
-  openSheet(`${sheetHead(esc(p.name||p.code))}<p class="muted small" style="margin:0 0 10px" data-pmenu="${p.id}">${has(p.bed)?`Cama ${esc(p.bed)}, `:''}${esc(p.service||'')}</p><p class="f" style="margin-bottom:6px"><span>Estado</span></p><div class="condpick">${Object.entries(S.conds).map(([k,v])=>`<button data-a="pm-cond" data-id="${p.id}" data-k="${k}" aria-pressed="${p.cond===k}" style="--cc:${esc(v.color)}"><i></i>${esc(v.label)}</button>`).join('')}</div><div class="menu"><button data-a="open-patient" data-id="${p.id}">Abrir ficha</button><button data-a="edit-patient" data-id="${p.id}">Editar datos</button><button data-a="xfer" data-mode="send" data-id="${p.id}">Pasar a otra MedNotes</button><button data-a="pm-export" data-id="${p.id}">Exportar expediente</button><button class="danger" data-a="del-patient" data-id="${p.id}">Eliminar paciente</button></div>`);
+  openSheet(`${sheetHead(esc(p.name||p.code))}<p class="muted small" style="margin:0 0 10px" data-pmenu="${p.id}">${has(p.bed)?`Cama ${esc(p.bed)}, `:''}${esc(p.service||'')}</p><p class="f" style="margin-bottom:6px"><span>Estado</span></p><div class="condpick">${Object.entries(S.conds).map(([k,v])=>`<button data-a="pm-cond" data-id="${p.id}" data-k="${k}" aria-pressed="${p.cond===k}" style="--cc:${esc(v.color)}"><i></i>${esc(v.label)}</button>`).join('')}</div><div class="menu"><button data-a="open-patient" data-id="${p.id}">Abrir ficha</button><button data-a="edit-patient" data-id="${p.id}">Editar datos</button><button data-a="xfer" data-mode="send" data-id="${p.id}">Pasar a otra MedNotes</button><button data-a="sel-start" data-k="p" data-id="${p.id}">Seleccionar varios</button><button data-a="pm-export" data-id="${p.id}">Exportar expediente</button><button class="danger" data-a="del-patient" data-id="${p.id}">Eliminar paciente</button></div>`);
 }
 function draftUI(mode,pid='',eid=''){
   const tip={full:'Pega todo lo del día: nota, durante la guardia, análisis, signos vitales, examen físico, diagnósticos, indicaciones y laboratorios. Se crea una evolución nueva o se actualiza la que elijas, y lo demás se reparte en su lugar.',patient:'Pega todo lo que tengas: datos del paciente, diagnósticos, la evolución y laboratorios.',evo:'Pega la nota del día: signos vitales, examen físico, diagnósticos, prescripciones y laboratorios.','evo-update':'Pega lo nuevo de esta evolución. Solo cambia lo que el borrador trae distinto.',lab:'Pega los resultados de laboratorio, uno por línea o separados por comas.'}[mode]||'';
@@ -15866,13 +15983,14 @@ function vNotas(){
   const cats=S.settings.noteCats;
   return `<label class="search">${ic('search',18)}<input id="nsearch" type="search" placeholder="Buscar en tus notas" value="${esc(ui.noteQ)}" aria-label="Buscar notas"></label>
   <div class="chips">${[['','Todas'],['__fav','★ Favoritas'],...cats.map(c=>[c,c])].map(([v,l])=>`<button aria-pressed="${ui.noteCat===v}" data-a="note-cat" data-v="${esc(v)}">${esc(l)}</button>`).join('')}</div>
-  <div class="row-h"><button class="btn primary" data-a="new-note">${ic('plus',18)} Nueva nota</button><span class="sp"></span><label class="toggle"><input type="checkbox" data-f2="archived" ${ui.showArchived?'checked':''}> Archivadas</label></div><div id="notesList"></div><p class="muted small" style="text-align:center;margin:10px 0 0">Toca ⋯ o mantén presionada una nota para cambiar su color o categoría, bloquearla, archivarla o eliminarla.</p>`;
+  <div class="row-h"><button class="btn primary" data-a="new-note">${ic('plus',18)} Nueva nota</button><span class="sp"></span><button class="btn small" data-a="sel-start" data-k="n">Seleccionar</button><label class="toggle"><input type="checkbox" data-f2="archived" ${ui.showArchived?'checked':''}> Archivadas</label></div><div id="notesList"></div><p class="muted small" style="text-align:center;margin:10px 0 0">Toca ⋯ o mantén presionada una nota para cambiar su color o categoría, bloquearla, archivarla o eliminarla.</p>`;
 }
 function renderNotesList(){
   const el=$('#notesList');if(!el)return;
   const q=norm(ui.noteQ);
   const list=S.notes.filter(n=>!!n.archived===ui.showArchived&&(!ui.noteCat||(ui.noteCat==='__fav'?n.fav:n.cat===ui.noteCat))&&(!q||norm(n.title).includes(q)||norm(strip(n.body)).includes(q))).sort((a,b)=>(b.fav-a.fav)||b.updated-a.updated);
   el.innerHTML=list.length?`<div class="ngrid">${list.map(noteCard).join('')}</div>`:empty(ui.showArchived?'No hay notas archivadas.':'No hay notas aquí todavía.');
+  if(ui.sel)selPaint();
 }
 function sanitize(html){
   try{const doc=new DOMParser().parseFromString(`<div>${html||''}</div>`,'text/html');
@@ -16083,6 +16201,7 @@ function openSettings(){
   ${np==='granted'?'<p class="small">Notificaciones del sistema activadas.</p>':np==='unsupported'?'<p class="small muted">Este navegador no muestra notificaciones del sistema; verás los avisos dentro de la app.</p>':`<button class="btn small" data-a="notif">Activar notificaciones del sistema</button>`}
   <label class="f" style="margin-top:10px"><span>Avisar antes de cada guardia</span><select data-setting="guardAlert">${[[0,'No avisar'],[2,'2 h antes'],[12,'12 h antes'],[24,'24 h antes']].map(([v,l])=>`<option value="${v}" ${Number(s.guardAlert)===v?'selected':''}>${l}</option>`).join('')}</select></label></div>
   <div class="set-sec"><h3>Categorías de notas</h3><p class="small muted" style="margin:0 0 8px">${s.noteCats.map(esc).join(', ')}</p><div style="display:flex;gap:8px"><input id="newCat" placeholder="Nueva categoría" style="flex:1;border:1px solid var(--line);background:var(--sunk);border-radius:10px;padding:10px 12px"><button class="btn small" data-a="add-cat">Añadir</button></div></div>
+  <div class="set-sec"><h3>Enlace para pasar pacientes</h3><label class="f"><span>Dirección de tu app instalada</span><input data-appurl="1" value="${esc(S.settings.appUrl||DEFAULT_APP_URL)}" inputmode="url" autocomplete="off"><span class="hint">Los enlaces que envíes abrirán esta dirección. Déjala así si usas MedNotes desde tu GitHub.</span></label></div>
   <div class="set-sec"><h3>Tus datos</h3><p class="muted small" style="margin:0 0 8px">Todo se guarda solo en este navegador y en este dispositivo. No se envía a ningún servidor. Si borras los datos del navegador o cambias de teléfono, necesitarás una copia.</p>
   <div class="row-btns"><button class="btn small primary" data-a="backup">Exportar copia de seguridad</button><label class="btn small">Importar copia<input type="file" accept=".json,application/json" id="importFile" hidden></label></div>
   <div class="row-btns"><button class="btn small" data-a="demo">Cargar datos ficticios</button><button class="btn small" data-a="wipe">Borrar todos los datos</button></div></div>
@@ -16091,7 +16210,7 @@ function openSettings(){
 
 /* ---------- acciones ---------- */
 const A={
-  go:d=>{ui.tab=d.tab;ui.patientId=null;ui.tool=null;closeSheet();window.scrollTo(0,0);render()},
+  go:d=>{ui.tab=d.tab;ui.patientId=null;ui.tool=null;ui.sel=null;closeSheet();window.scrollTo(0,0);render()},
   back:()=>{if(ui.tab==='herramientas'&&ui.tool)ui.tool=null;else ui.patientId=null;render();window.scrollTo(0,0)},
   tool:d=>{ui.tool=d.k;ui.lastCalc=null;render();window.scrollTo(0,0)},
   'calc-save':()=>{const sel=$('#calcPt');const p=sel&&getP(sel.value);if(!p)return toast('Elige un paciente.','err');if(!ui.lastCalc)return toast('Primero completa el cálculo.','err');p.labs=p.labs||[];p.labs.push({id:uid(),panel:'Otros',name:ui.lastCalc.name,value:ui.lastCalc.value,unit:ui.lastCalc.unit,ref:'',date:today(),time:nowHM()});save();toast(`Guardado en los laboratorios de ${p.name||p.code}`)},
@@ -16117,14 +16236,33 @@ const A={
   'cie-pick':(d,el)=>{const box=el.closest('.cie-sug');const row=box&&box.previousElementSibling;if(row&&row.classList.contains('dxrow')){row.querySelector('[name=dx_cie]').value=d.c;row.querySelector('[name=dx_text]').value=d.t}if(box)box.remove()},
   'draft-open':d=>openSheet(`${sheetHead(d.mode==='lab'?'📋 Laboratorios del día':'📋 Borrador')}${draftUI(d.mode,d.pid||'',d.eid||'')}`),
   nmenu:d=>noteMenu(d.id),
+  'sel-start':d=>{closeSheet();ui.sel={kind:d.k,ids:d.id?[d.id]:[]};render();toast(d.k==='p'?'Toca los pacientes que quieras seleccionar':'Toca las notas que quieras seleccionar')},
+  'sel-exit':()=>{ui.sel=null;selPaint()},
+  'sel-all':()=>{if(!ui.sel)return;const v=selVisible();ui.sel.ids=v.every(id=>ui.sel.ids.includes(id))?[]:v;selPaint()},
+  'sel-send':()=>{if(!ui.sel||!ui.sel.ids.length)return toast('Selecciona al menos un paciente.','err');xferSend([...ui.sel.ids])},
+  'sel-arch':()=>{if(!ui.sel||!ui.sel.ids.length)return toast('Selecciona al menos una nota.','err');const n=ui.sel.ids.length;ui.sel.ids.forEach(id=>{const x=getNote(id);if(x)x.archived=!ui.showArchived});ui.sel=null;save();render();toast(`${n} ${n===1?'nota':'notas'} ${ui.showArchived?'restauradas':'archivadas'}`)},
+  'sel-del':()=>{
+    if(!ui.sel||!ui.sel.ids.length)return toast('Selecciona al menos uno.','err');
+    const ids=[...ui.sel.ids];
+    if(ui.sel.kind==='p'){
+      askConfirm(`¿Eliminar ${ids.length===1?'1 paciente':ids.length+' pacientes'} y todo su registro? No se puede deshacer.`,'Eliminar',()=>{S.patients=S.patients.filter(p=>!ids.includes(p.id));S.reminders.forEach(r=>{if(ids.includes(r.patientId))r.patientId=''});ui.sel=null;save();render();toast(ids.length===1?'Paciente eliminado':`${ids.length} pacientes eliminados`)});
+    }else{
+      const lk=ids.filter(id=>(getNote(id)||{}).locked);const del=ids.filter(id=>!lk.includes(id));
+      if(!del.length)return toast('Las notas seleccionadas están bloqueadas. Desblóqueaslas para eliminarlas.','err');
+      askConfirm(`¿Eliminar ${del.length===1?'1 nota':del.length+' notas'}?${lk.length?` ${lk.length} ${lk.length===1?'está bloqueada y se mantendrá':'están bloqueadas y se mantendrán'}.`:''}`,'Eliminar',()=>{const bodies=S.notes.filter(n=>del.includes(n.id)).map(n=>n.body||'').join(' ');S.notes=S.notes.filter(n=>!del.includes(n.id));[...bodies.matchAll(/data-img="([^"]+)"/g)].map(m=>m[1]).filter(x=>!S.notes.some(n=>(n.body||'').includes(x))).forEach(x=>imgDel(x).catch(()=>{}));ui.sel=null;save();render();toast(del.length===1?'Nota eliminada':`${del.length} notas eliminadas`)});
+    }
+  },
   palette:()=>paletteSheet(),
   'pal-set':d=>{S.settings.palette=d.k;save();applyTheme();paletteSheet()},
   'pal-mode':d=>{S.settings.theme=d.v;save();applyTheme();paletteSheet()},
   xfer:d=>d.mode==='recv'?xferRecv():xferSend(d.id),
   'xfer-file':()=>{const ids=xferIds();if(!ids.length)return toast('Elige al menos un paciente.','err');const ps=ids.map(getP);saveFile(`${ids.length===1?'MedNotes-paciente-'+safeName(ps[0].name||ps[0].code):'MedNotes-'+ids.length+'-pacientes'}-${today()}.json`,JSON.stringify(xferPack(ids)))},
+  'xfer-wa':(d,el,e)=>{if(!xferLink){if(e)e.preventDefault();return toast(xferIds().length?'Preparando el enlace…':'Elige al menos un paciente.','err')}if(navigator.share){if(e)e.preventDefault();navigator.share({text:xferMsg}).catch(()=>{})}},
+  'xfer-link':()=>{if(!xferLink)return toast(xferIds().length?'Preparando el enlace…':'Elige al menos un paciente.','err');copyOrShow(xferLink,'Enlace copiado. Pégalo en WhatsApp.')},
+  'xfer-copylink':()=>{if(xferIncoming)copyOrShow(xferIncoming,'Enlace copiado. Pégalo en «Recibir pacientes» de tu app.')},
   'xfer-copy':async()=>{const ids=xferIds();if(!ids.length)return toast('Elige al menos un paciente.','err');const t='MEDNOTES1:'+b64e(JSON.stringify(xferPack(ids)));let ok=false;try{await navigator.clipboard.writeText(t);ok=true}catch(e){}const o=$('#xferOut');if(o)o.innerHTML=ok?'<p class="okmsg">Copiado. Pégalo en WhatsApp o donde quieras; la otra persona lo pega en «Recibir pacientes».</p>':`<p class="muted small" style="margin:0 0 6px">Mantén presionado el texto, elige «Seleccionar todo» y cópialo.</p><textarea readonly rows="4" style="width:100%" id="xferTxt">${esc(t)}</textarea>`;if(ok)toast('Texto copiado');else{const x=$('#xferTxt');if(x){x.focus();x.select()}}},
   'xfer-pick':()=>{const i=$('#xferFile');if(i)i.click()},
-  'xfer-read':()=>{const d=xferParse(($('#xferPaste')||{}).value);if(!d)return toast('No reconozco ese texto. Pega el texto completo, desde MEDNOTES1.','err');if(!d.pacientes.length)return toast('No trae pacientes.','err');xferPreview(d)},
+  'xfer-read':async()=>{const d=await xferParseAny(($('#xferPaste')||{}).value);if(!d)return toast('No reconozco ese texto. Pega el enlace completo que te enviaron.','err');if(!d.pacientes.length)return toast('No trae pacientes.','err');xferPreview(d)},
   'xfer-import':()=>xferImport(),
   'draft-date':d=>{const i=$('#draftDate');if(i)i.value=d.d;document.querySelectorAll('[data-a="draft-date"]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.d===d.d))},
   'nm-color':d=>{const n=getNote(d.id);if(!n)return;n.color=d.c;save();render();noteMenu(d.id)},
@@ -16316,8 +16454,9 @@ const SUB={
 /* ---------- eventos ---------- */
 document.addEventListener('click',e=>{
   if(lpSuppress&&e.target.closest('.pcard,.bedchip,.ncard')){lpSuppress=false;e.preventDefault();return}
+  if(ui.sel){const c=e.target.closest(ui.sel.kind==='p'?'.pcard':'.ncard');if(c&&c.dataset.id){e.preventDefault();const i=ui.sel.ids.indexOf(c.dataset.id);if(i<0)ui.sel.ids.push(c.dataset.id);else ui.sel.ids.splice(i,1);selPaint();return}}
   const el=e.target.closest('[data-a]');
-  if(el){const a=A[el.dataset.a];if(a){e.preventDefault();a(el.dataset,el)}return}
+  if(el){const a=A[el.dataset.a];if(a){if(el.dataset.a!=='xfer-wa')e.preventDefault();a(el.dataset,el,e)}return}
   const im=e.target.closest('#edBody img');if(im){if(!(getNote(ui.noteId)||{}).locked)selectImg(im);return}
   if(!e.target.closest('#imgBar'))hideImgBar();
   const li=e.target.closest('#edBody ul.check li');
@@ -16326,7 +16465,7 @@ document.addEventListener('click',e=>{
 document.addEventListener('pointerdown',e=>{const b=e.target.closest('[data-cmd],.cie-sug button');if(b)e.preventDefault()});
 let lpTimer=null,lpSuppress=false,lpStart=null;
 function lpCancel(){clearTimeout(lpTimer);lpTimer=null}
-document.addEventListener('pointerdown',e=>{const c=e.target.closest('.pcard,.bedchip,.ncard');if(!c||!c.dataset.id||(c.dataset.a!=='open-patient'&&c.dataset.a!=='open-note'))return;lpStart={x:e.clientX,y:e.clientY};lpCancel();lpTimer=setTimeout(()=>{lpTimer=null;lpSuppress=true;setTimeout(()=>{lpSuppress=false},900);try{if(navigator.vibrate)navigator.vibrate(15)}catch(_){}(c.dataset.a==='open-note'?noteMenu:patientMenu)(c.dataset.id)},550)});
+document.addEventListener('pointerdown',e=>{if(ui.sel)return;const c=e.target.closest('.pcard,.bedchip,.ncard');if(!c||!c.dataset.id||(c.dataset.a!=='open-patient'&&c.dataset.a!=='open-note'))return;lpStart={x:e.clientX,y:e.clientY};lpCancel();lpTimer=setTimeout(()=>{lpTimer=null;lpSuppress=true;setTimeout(()=>{lpSuppress=false},900);try{if(navigator.vibrate)navigator.vibrate(15)}catch(_){}(c.dataset.a==='open-note'?noteMenu:patientMenu)(c.dataset.id)},550)});
 ['pointerup','pointercancel'].forEach(t=>document.addEventListener(t,lpCancel));
 document.addEventListener('pointermove',e=>{if(lpTimer&&lpStart&&Math.hypot(e.clientX-lpStart.x,e.clientY-lpStart.y)>10)lpCancel()});
 document.addEventListener('contextmenu',e=>{const c=e.target.closest('.pcard,.bedchip,.ncard');if(!c||!c.dataset.id)return;e.preventDefault();lpCancel();lpSuppress=true;setTimeout(()=>{lpSuppress=false},900);if(!$('#sheet [data-pmenu],#sheet [data-nmenu]'))(c.dataset.a==='open-note'?noteMenu:patientMenu)(c.dataset.id)});
@@ -16338,7 +16477,7 @@ document.addEventListener('submit',e=>{
 let autoT=null;
 document.addEventListener('input',e=>{
   const t=e.target;
-  if(t.dataset&&t.dataset.calc){(t.dataset.calc==='gu'?calcGU:calcIMC)();return}
+  if(t.dataset&&t.dataset.calc){const f=CALC_FN()[t.dataset.calc];if(f)f();return}
   if(t.id==='draftDate'){document.querySelectorAll('[data-a="draft-date"]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.d===t.value));return}
   if(t.dataset&&t.dataset.imgw){setImgW(Number(t.value));return}
   if(t.id==='gsearch'){ui.search=t.value;renderHome();return}
@@ -16365,6 +16504,8 @@ document.addEventListener('change',e=>{
   if(t.dataset.kind){S.kinds[t.dataset.kind].color=t.value;save();applyTheme();return}
   if(t.dataset.widget){const h=S.settings.hidden;S.settings.hidden=t.checked?h.filter(x=>x!==t.dataset.widget):uniq([...h,t.dataset.widget]);save();render();return}
   if(t.dataset.setting){S.settings[t.dataset.setting]=Number(t.value);S.settings.guardNotified='';save();return}
+  if(t.dataset.appurl){const v=t.value.trim();S.settings.appUrl=/^https:\/\//.test(v)?(v.endsWith('/')||/\.html?$/.test(v)?v:v+'/'):'';save();toast(S.settings.appUrl?'Dirección guardada':'Se usará la dirección predeterminada');return}
+  if(t.dataset.xsel){xferPrepare();return}
   if(t.dataset.nmcat){const n=getNote(t.dataset.nmcat);if(n){n.cat=t.value;save();render();toast('Categoría cambiada')}return}
   if(t.id==='edCat'){const n=getNote(ui.noteId);n.cat=t.value;save();return}
   if(t.id==='draftFile'&&t.files[0]){const r=new FileReader();r.onload=()=>{const ta=$('#draftText');if(ta){ta.value=(ta.value?ta.value+'\n':'')+String(r.result||'');toast('Texto cargado')}};r.readAsText(t.files[0]);t.value='';return}
@@ -16394,6 +16535,8 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&ui.noteId)
 window.addEventListener('pagehide',()=>{if(ui.noteId)flushNote()});
 
 render();
+checkIncoming();
+window.addEventListener('hashchange',checkIncoming);
 setTimeout(tick,1500);
 setInterval(()=>{tick();if(ui.tab==='inicio'&&!ui.search&&$('#sheetWrap').hidden)renderHome()},30000);
 getDL();
